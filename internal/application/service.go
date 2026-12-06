@@ -9,6 +9,7 @@ type Repository interface {
 	Save(string, any) error
 	Load(string, any) error
 	Reports(string) ([]domain.Report, error)
+	Submissions(string) ([]domain.Submission, error)
 }
 type Artifacts interface {
 	Put(string, []byte) error

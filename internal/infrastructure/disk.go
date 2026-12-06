@@ -65,24 +65,49 @@ func (d Disk) Load(id string, v any) error {
 }
 func (d Disk) Reports(assignment string) ([]domain.Report, error) {
 	result := []domain.Report{}
+	err := d.each(func(id string) error {
+		var r domain.Report
+		if err := d.Load(id, &r); err != nil {
+			return err
+		}
+		if r.Assignment == assignment {
+			result = append(result, r)
+		}
+		return nil
+	})
+	return result, err
+}
+
+func (d Disk) Submissions(assignment string) ([]domain.Submission, error) {
+	result := []domain.Submission{}
+	err := d.each(func(id string) error {
+		var s domain.Submission
+		if err := d.Load(id, &s); err != nil {
+			return err
+		}
+		if s.Assignment == assignment {
+			result = append(result, s)
+		}
+		return nil
+	})
+	return result, err
+}
+
+func (d Disk) each(visit func(string) error) error {
 	entries, err := os.ReadDir(d.Root)
 	if os.IsNotExist(err) {
-		return result, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, entry := range entries {
 		if !idPattern.MatchString(entry.Name()) {
 			continue
 		}
-		var r domain.Report
-		if err := d.Load(entry.Name(), &r); err != nil {
-			return nil, err
-		}
-		if r.Assignment == assignment {
-			result = append(result, r)
+		if err := visit(entry.Name()); err != nil {
+			return err
 		}
 	}
-	return result, nil
+	return nil
 }

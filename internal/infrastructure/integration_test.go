@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 )
 
@@ -100,4 +101,72 @@ func TestFlow(t *testing.T) {
 	if code != 503 {
 		t.Fatal(code)
 	}
+}
+
+func TestSavedSubmissionAppearsInSummaryAfterAnalyzeFailure(t *testing.T) {
+	store := httptest.NewServer(Handler("store", t.TempDir(), "", ""))
+	defer store.Close()
+	var unavailable atomic.Bool
+	analysisHandler := Handler("analyze", t.TempDir(), store.URL, "")
+	analyze := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if unavailable.Load() {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		analysisHandler.ServeHTTP(w, r)
+	}))
+	defer analyze.Close()
+	gateway := httptest.NewServer(Handler("gateway", t.TempDir(), store.URL, analyze.URL))
+	defer gateway.Close()
+
+	unavailable.Store(true)
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	form.WriteField("student", "Student")
+	form.WriteField("assignment", "hw3")
+	file, _ := form.CreateFormFile("file", "work.txt")
+	file.Write([]byte("work"))
+	form.Close()
+	resp, err := http.Post(gateway.URL+"/submissions", form.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct{ Submission domain.Submission }
+	if err := json.NewDecoder(resp.Body).Decode(&saved); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 503 || saved.Submission.ID == "" {
+		t.Fatalf("submission status %d, ID %q", resp.StatusCode, saved.Submission.ID)
+	}
+
+	unavailable.Store(false)
+	checkSummary := func(status string, passed, pending int) {
+		t.Helper()
+		resp, err := http.Get(gateway.URL + "/assignments/hw3/reports")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var summary struct {
+			Reports                        []domain.Report
+			Total, Passed, Failed, Pending int
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&summary); err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 200 || summary.Total != 1 || summary.Passed != passed || summary.Failed != 0 || summary.Pending != pending || len(summary.Reports) != 1 || summary.Reports[0].ID != saved.Submission.ID || summary.Reports[0].Status != status {
+			t.Fatalf("summary: HTTP %d, %+v", resp.StatusCode, summary)
+		}
+	}
+	checkSummary("pending", 0, 1)
+	resp, err = http.Post(gateway.URL+"/submissions/"+saved.Submission.ID+"/retry", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("retry: HTTP %d", resp.StatusCode)
+	}
+	checkSummary("passed", 1, 0)
 }

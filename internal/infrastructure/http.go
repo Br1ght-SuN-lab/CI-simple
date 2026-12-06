@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -130,6 +132,14 @@ func Handler(role, root, storeURL, analysisURL string) http.Handler {
 			}
 			respond(w, 200, Upload{meta, b})
 		})
+		mux.HandleFunc("GET /assignments/{assignment}/submissions", func(w http.ResponseWriter, r *http.Request) {
+			submissions, e := repo.Submissions(r.PathValue("assignment"))
+			if e != nil {
+				failure(w, 500, e)
+				return
+			}
+			respond(w, 200, submissions)
+		})
 	case "analyze":
 		service := application.Analyzer{Source: storeClient, Repo: repo}
 		mux.HandleFunc("POST /analyze", func(w http.ResponseWriter, r *http.Request) {
@@ -219,16 +229,49 @@ func Handler(role, root, storeURL, analysisURL string) http.Handler {
 			}
 			respond(w, 200, result)
 		})
-		for _, pattern := range []string{"GET /reports/{id}", "GET /assignments/{assignment}/reports"} {
-			mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-				var result any
-				if e := analysisClient.Call(r.Context(), "GET", r.URL.EscapedPath(), nil, &result); e != nil {
-					failure(w, upstreamStatus(e), e)
-					return
+		mux.HandleFunc("GET /reports/{id}", func(w http.ResponseWriter, r *http.Request) {
+			var result domain.Report
+			if e := analysisClient.Call(r.Context(), "GET", r.URL.EscapedPath(), nil, &result); e != nil {
+				failure(w, upstreamStatus(e), e)
+				return
+			}
+			respond(w, 200, result)
+		})
+		mux.HandleFunc("GET /assignments/{assignment}/reports", func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.EscapedPath()
+			var submissions []domain.Submission
+			if e := storeClient.Call(r.Context(), "GET", "/assignments/"+url.PathEscape(r.PathValue("assignment"))+"/submissions", nil, &submissions); e != nil {
+				failure(w, upstreamStatus(e), e)
+				return
+			}
+			var analyzed struct {
+				Reports []domain.Report `json:"reports"`
+			}
+			if e := analysisClient.Call(r.Context(), "GET", path, nil, &analyzed); e != nil {
+				failure(w, upstreamStatus(e), e)
+				return
+			}
+			byID := make(map[string]domain.Report, len(analyzed.Reports))
+			for _, report := range analyzed.Reports {
+				byID[report.ID] = report
+			}
+			reports := make([]domain.Report, 0, len(submissions))
+			passed, failed, pending := 0, 0, 0
+			for _, submission := range submissions {
+				report, ok := byID[submission.ID]
+				if !ok {
+					report = domain.Report{Submission: submission, Status: "pending"}
+					pending++
+				} else if report.Success {
+					passed++
+				} else {
+					failed++
 				}
-				respond(w, 200, result)
-			})
-		}
+				reports = append(reports, report)
+			}
+			sort.Slice(reports, func(i, j int) bool { return reports[i].Created.Before(reports[j].Created) })
+			respond(w, 200, map[string]any{"reports": reports, "total": len(reports), "passed": passed, "failed": failed, "pending": pending})
+		})
 	}
 	return mux
 }
