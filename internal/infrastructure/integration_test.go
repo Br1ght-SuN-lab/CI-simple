@@ -68,6 +68,23 @@ func TestFlow(t *testing.T) {
 	if summary.Total != 2 || summary.Passed != 1 || summary.Failed != 1 {
 		t.Fatal(summary)
 	}
+	missingID := "00000000000000000000000000000000"
+	missingReport, err := http.Get(gateway.URL + "/reports/" + missingID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingReport.Body.Close()
+	if missingReport.StatusCode != http.StatusNotFound {
+		t.Fatalf("отсутствующий отчёт: HTTP %d", missingReport.StatusCode)
+	}
+	missingRetry, err := http.Post(gateway.URL+"/submissions/"+missingID+"/retry", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingRetry.Body.Close()
+	if missingRetry.StatusCode != http.StatusNotFound {
+		t.Fatalf("отсутствующая сдача: HTTP %d", missingRetry.StatusCode)
+	}
 	analyze.Close()
 	code, b := submit([]byte("saved"))
 	if code != 503 {

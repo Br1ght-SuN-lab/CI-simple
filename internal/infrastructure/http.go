@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,21 @@ import (
 type Client struct {
 	Base string
 	HTTP *http.Client
+}
+
+type upstreamError struct {
+	status  int
+	message string
+}
+
+func (e *upstreamError) Error() string { return e.message }
+
+func upstreamStatus(err error) int {
+	var upstream *upstreamError
+	if errors.As(err, &upstream) && upstream.status == http.StatusNotFound {
+		return http.StatusNotFound
+	}
+	return http.StatusServiceUnavailable
 }
 
 func (c Client) Call(ctx context.Context, method, path string, body any, out any) error {
@@ -41,7 +57,7 @@ func (c Client) Call(ctx context.Context, method, path string, body any, out any
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("сервис вернул HTTP %d", resp.StatusCode)
+		return &upstreamError{status: resp.StatusCode, message: fmt.Sprintf("сервис вернул HTTP %d", resp.StatusCode)}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
 }
@@ -123,7 +139,7 @@ func Handler(role, root, storeURL, analysisURL string) http.Handler {
 			}
 			result, e := service.Analyze(r.Context(), s)
 			if e != nil {
-				failure(w, 503, e)
+				failure(w, upstreamStatus(e), e)
 				return
 			}
 			respond(w, 200, result)
@@ -198,7 +214,7 @@ func Handler(role, root, storeURL, analysisURL string) http.Handler {
 			}
 			result, e := (application.Gateway{Remote: Upstream{storeClient, analysisClient}}).Retry(r.Context(), id)
 			if e != nil {
-				failure(w, 503, e)
+				failure(w, upstreamStatus(e), e)
 				return
 			}
 			respond(w, 200, result)
@@ -207,7 +223,7 @@ func Handler(role, root, storeURL, analysisURL string) http.Handler {
 			mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 				var result any
 				if e := analysisClient.Call(r.Context(), "GET", r.URL.EscapedPath(), nil, &result); e != nil {
-					failure(w, 503, e)
+					failure(w, upstreamStatus(e), e)
 					return
 				}
 				respond(w, 200, result)
