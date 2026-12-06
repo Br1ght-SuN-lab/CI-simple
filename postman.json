@@ -1,0 +1,89 @@
+{
+  "info": {
+    "name": "VysBuild",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "assignment",
+      "value": "hw3"
+    },
+    {
+      "key": "submissionId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Report",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/reports/{{submissionId}}"
+      }
+    },
+    {
+      "name": "Summary",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/assignments/{{assignment}}/reports"
+      }
+    },
+    {
+      "name": "Retry",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/submissions/{{submissionId}}/retry"
+      }
+    },
+    {
+      "name": "Submit",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/submissions",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "student",
+              "value": "Student",
+              "type": "text"
+            },
+            {
+              "key": "assignment",
+              "value": "{{assignment}}",
+              "type": "text"
+            },
+            {
+              "key": "file",
+              "type": "file",
+              "src": "examples/valid.txt"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Created\", () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"submissionId\", pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+services:
+  store:
+    build: .
+    environment:
+      ROLE: store
+    volumes:
+      - store-data:/data
+  analyze:
+    build: .
+    environment:
+      ROLE: analyze
+      STORE_URL: http://store:8080
+    volumes:
+      - analyze-data:/data
+  gateway:
+    build: .
+    environment:
+      ROLE: gateway
+      STORE_URL: http://store:8080
+      ANALYZE_URL: http://analyze:8080
+    ports:
+      - "8080:8080"
+volumes:
+  store-data:
+  analyze-data:

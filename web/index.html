@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ВышBuild</title>
+<style>
+    body {
+        font: 17px system-ui;
+        background: #f3f5f8;
+        color: #182537;
+        max-width: 850px;
+        margin: 50px auto;
+        padding: 20px
+    }
+
+    section {
+        background: white;
+        padding: 28px;
+        border-radius: 16px;
+        margin: 20px 0
+    }
+
+    input,
+    button {
+        padding: 12px;
+        margin: 6px;
+        border: 1px solid #ccd3de;
+        border-radius: 7px
+    }
+
+    button {
+        background: #244fc5;
+        color: white;
+        cursor: pointer
+    }
+
+    pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere
+    }
+
+    .passed {
+        color: #087344
+    }
+
+    .failed {
+        color: #b42626
+    }
+</style>
+<h1>ВышBuild</h1>
+<p>Приём работ и проверка файлов</p>
+<section>
+    <h2>Сдать работу</h2>
+    <form id="upload"><input name="student" placeholder="Студент" required maxlength="200"><input name="assignment"
+            placeholder="Задание" required maxlength="200"><input name="file" type="file"
+            required><button>Отправить</button></form>
+    <p>До 5 МиБ. Эвристика проверяет, что файл непустой.</p>
+</section>
+<section>
+    <h2>Отчёты по заданию</h2><input id="assignment" placeholder="Задание"><button id="reports">Показать</button>
+</section>
+<section>
+    <h2>Повторить анализ</h2><input id="submission" placeholder="ID сдачи"><button id="retry">Повторить</button>
+</section>
+<section aria-live="polite">
+    <h2 id="status">Результат</h2>
+    <pre id="result">Загрузите файл или выберите задание.</pre>
+</section>
+<script>
+    async function request(path, options) {
+        const result = document.querySelector('#result'), status = document.querySelector('#status');
+        status.textContent = 'Выполняется…'; status.className = '';
+        try {const response = await fetch(path, options); const data = await response.json(); result.textContent = JSON.stringify(data, null, 2); status.textContent = response.ok ? (data.success === false ? 'Проверка не пройдена' : 'Готово') : 'Ошибка'; status.className = response.ok && data.success !== false ? 'passed' : 'failed'; if (data.id) document.querySelector('#submission').value = data.id; if (data.submission) document.querySelector('#submission').value = data.submission.id;} catch (e) {status.textContent = 'Ошибка подключения'; result.textContent = e.message;}
+    }
+    document.querySelector('#upload').onsubmit = e => {e.preventDefault(); request('/submissions', {method: 'POST', body: new FormData(e.target)});};
+    document.querySelector('#reports').onclick = () => request('/assignments/' + encodeURIComponent(document.querySelector('#assignment').value) + '/reports');
+    document.querySelector('#retry').onclick = () => request('/submissions/' + encodeURIComponent(document.querySelector('#submission').value) + '/retry', {method: 'POST'});
+</script>
+
+</html>
